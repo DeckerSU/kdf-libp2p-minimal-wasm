@@ -192,6 +192,11 @@ requesting node accepts it and its RPC returns `true`.
   and that mesh is maintained on a 10 s ticker (one relay added per tick).
   Give both sides ~10–30 s after connecting before the first healthcheck.
 
+## FAQ
+
+See [FAQ.md](FAQ.md) — e.g. what `from X (via Y)` in the healthcheck log
+means and which fields the gossipsub `Message` event carries.
+
 ## License
 
 [MIT](LICENSE)
