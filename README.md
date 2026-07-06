@@ -192,6 +192,10 @@ requesting node accepts it and its RPC returns `true`.
   and that mesh is maintained on a 10 s ticker (one relay added per tick).
   Give both sides ~10–30 s after connecting before the first healthcheck.
 
+## License
+
+[MIT](LICENSE)
+
 ## Verified
 
 This exact setup was verified end-to-end on 2026-07-06: the wasm node running
