@@ -104,6 +104,15 @@ Within a few seconds the status badge should turn green
 (`connected (N peers)`) and the peers table fills with seed nodes and ping
 RTTs. The browser devtools console additionally shows libp2p `log` output.
 
+## GitHub Pages
+
+`.github/workflows/deploy-pages.yml` builds the app on every push to `main`
+and publishes `www/` to GitHub Pages (project site,
+`https://<user>.github.io/kdf-libp2p-minimal-wasm/`). One-time setup in the
+repository: **Settings → Pages → Source: GitHub Actions**. The page is served
+over HTTPS and all default bootstrap addresses are `wss://`, so no
+mixed-content issues.
+
 ## Testing the healthcheck
 
 From any machine with a running KDF node on netid 6133, ask it to healthcheck
