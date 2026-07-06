@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<!-- Headless test page: starts the node and reports every event back to the
+     HTTP server as GET /evt?... so they show up in the access log. -->
+<meta charset="utf-8">
+<title>autotest</title>
+<script type="module">
+import init, { start_node } from "./pkg/kdf_libp2p_minimal_wasm.js";
+
+const report = (s) => fetch("/evt?" + new URLSearchParams({ d: s })).catch(() => {});
+
+try {
+  await init();
+  const seeds = [
+    "/dns/seed03.kmdefi.net/tcp/32336/wss",
+    "/dns/kdfseed1.decker.im/tcp/32336/wss",
+    "/dns/staking1.gleec.com/tcp/32336/wss",
+    "/dns/staking2.gleec.com/tcp/32336/wss",
+  ];
+  const peerId = start_node(undefined, seeds, (raw) => report(raw));
+  report(JSON.stringify({ type: "autotest_peer_id", peer_id: peerId }));
+} catch (e) {
+  report(JSON.stringify({ type: "autotest_error", error: String(e) }));
+}
+</script>

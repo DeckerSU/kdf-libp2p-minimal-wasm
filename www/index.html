@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kdf-libp2p-minimal (wasm)</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --fg: #c9d1d9; --dim: #8b949e; --accent: #58a6ff;
+    --ok: #3fb950; --warn: #d29922; --err: #f85149; --hc: #bc8cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 1rem; background: var(--bg); color: var(--fg);
+    font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  h1 { font-size: 1.15rem; margin: 0 0 1rem; }
+  h1 small { color: var(--dim); font-weight: normal; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 6px; padding: 0.8rem 1rem; margin-bottom: 1rem;
+  }
+  label { display: block; color: var(--dim); margin: 0.5rem 0 0.2rem; }
+  input[type=text], textarea {
+    width: 100%; background: var(--bg); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 4px;
+    padding: 0.4rem 0.5rem; font: inherit;
+  }
+  textarea { resize: vertical; }
+  button {
+    background: #21262d; color: var(--fg); border: 1px solid var(--border);
+    border-radius: 4px; padding: 0.4rem 0.9rem; font: inherit; cursor: pointer;
+    margin-top: 0.6rem;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
+  .row { display: flex; gap: 0.5rem; align-items: flex-end; }
+  .row > div { flex: 1; }
+  .badge {
+    display: inline-block; padding: 0.1rem 0.6rem; border-radius: 10px;
+    font-size: 12px; border: 1px solid var(--border); color: var(--dim);
+  }
+  .badge.ok { color: var(--ok); border-color: var(--ok); }
+  .badge.err { color: var(--err); border-color: var(--err); }
+  .kv { color: var(--dim); }
+  .kv b { color: var(--fg); font-weight: normal; user-select: all; }
+  table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+  th, td {
+    text-align: left; padding: 0.25rem 0.5rem;
+    border-bottom: 1px solid var(--border); font-size: 13px;
+  }
+  th { color: var(--dim); font-weight: normal; }
+  #log {
+    height: 320px; overflow-y: auto; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 4px;
+    padding: 0.4rem 0.6rem; white-space: pre-wrap; word-break: break-all;
+    font-size: 12.5px;
+  }
+  .t { color: var(--dim); }
+  .ev-ok { color: var(--ok); }
+  .ev-warn { color: var(--warn); }
+  .ev-err { color: var(--err); }
+  .ev-hc { color: var(--hc); font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>kdf-libp2p-minimal <small>— wasm node (netid 6133, gossipsub hcheck/*)</small></h1>
+
+<div class="panel" id="setup">
+  <div class="row">
+    <div>
+      <label for="seed">ED25519_SEED_HEX (32 bytes hex; leave empty for random)</label>
+      <input type="text" id="seed" placeholder="64 hex chars, e.g. 000102...1f" autocomplete="off" spellcheck="false">
+    </div>
+    <div style="flex: 0 0 auto;">
+      <button id="gen">Random seed</button>
+    </div>
+  </div>
+  <div class="kv" id="peer-preview" style="margin-top: 0.4rem;"></div>
+
+  <label for="bootstrap">Bootstrap multiaddrs (one per line; browser supports only /ws and /wss)</label>
+  <textarea id="bootstrap" rows="4" spellcheck="false">/dns/seed03.kmdefi.net/tcp/32336/wss
+/dns/kdfseed1.decker.im/tcp/32336/wss
+/dns/staking1.gleec.com/tcp/32336/wss
+/dns/staking2.gleec.com/tcp/32336/wss</textarea>
+
+  <button id="start" class="primary">Start node</button>
+</div>
+
+<div class="panel" id="status" style="display: none;">
+  <div>
+    Status: <span class="badge" id="conn-badge">disconnected</span>
+    &nbsp; <span class="kv">PeerId: <b id="my-peer"></b></span>
+    &nbsp; <span class="kv">topic: <b id="my-topic"></b></span>
+  </div>
+  <table>
+    <thead><tr><th>peer</th><th>address</th><th>ping</th><th>since</th></tr></thead>
+    <tbody id="peers"></tbody>
+  </table>
+  <div class="row">
+    <div>
+      <label for="extra-addr">Dial extra / redial multiaddr</label>
+      <input type="text" id="extra-addr" placeholder="/dns/host/tcp/32336/wss" spellcheck="false">
+    </div>
+    <div style="flex: 0 0 auto;"><button id="dial">Dial</button></div>
+  </div>
+</div>
+
+<div class="panel">
+  <div style="display: flex; justify-content: space-between; align-items: center;">
+    <span class="kv">Event log (healthcheck traffic highlighted)</span>
+    <button id="clear" style="margin: 0 0 0.4rem;">Clear</button>
+  </div>
+  <div id="log"></div>
+</div>
+
+<script type="module">
+import init, { start_node, dial_addr, peer_id_from_seed } from "./pkg/kdf_libp2p_minimal_wasm.js";
+
+const $ = (id) => document.getElementById(id);
+const peers = new Map(); // peer -> { addr, rtt, since }
+let started = false;
+
+function ts() {
+  return new Date().toTimeString().slice(0, 8);
+}
+
+function logLine(text, cls = "") {
+  const log = $("log");
+  const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  const div = document.createElement("div");
+  const t = document.createElement("span");
+  t.className = "t";
+  t.textContent = ts() + " ";
+  const msg = document.createElement("span");
+  if (cls) msg.className = cls;
+  msg.textContent = text;
+  div.append(t, msg);
+  log.appendChild(div);
+  while (log.childNodes.length > 2000) log.removeChild(log.firstChild);
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function renderPeers() {
+  const tbody = $("peers");
+  tbody.innerHTML = "";
+  for (const [peer, info] of peers) {
+    const tr = document.createElement("tr");
+    for (const v of [peer, info.addr, info.rtt != null ? info.rtt + " ms" : "—", info.since]) {
+      const td = document.createElement("td");
+      td.textContent = v;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  const badge = $("conn-badge");
+  if (peers.size > 0) {
+    badge.textContent = `connected (${peers.size} peer${peers.size > 1 ? "s" : ""})`;
+    badge.className = "badge ok";
+  } else {
+    badge.textContent = started ? "disconnected" : "not started";
+    badge.className = "badge err";
+  }
+}
+
+function onEvent(raw) {
+  const ev = JSON.parse(raw);
+  switch (ev.type) {
+    case "started":
+      $("my-peer").textContent = ev.peer_id;
+      $("my-topic").textContent = ev.topic;
+      logLine(`node started, peer id ${ev.peer_id}`, "ev-ok");
+      logLine(`subscribed to ${ev.topic}`);
+      break;
+    case "dialing":
+      logLine(`dialing ${ev.addr}`);
+      break;
+    case "dial_error":
+      logLine(`dial ${ev.addr} failed: ${ev.error}`, "ev-err");
+      break;
+    case "connected":
+      peers.set(ev.peer, { addr: ev.addr, rtt: null, since: ts() });
+      logLine(`connected to ${ev.peer} via ${ev.addr}`, "ev-ok");
+      renderPeers();
+      break;
+    case "disconnected":
+      peers.delete(ev.peer);
+      logLine(`disconnected from ${ev.peer}: ${ev.cause}`, "ev-warn");
+      renderPeers();
+      break;
+    case "connection_error":
+      logLine(`connection error${ev.peer ? " (" + ev.peer + ")" : ""}: ${ev.error}`, "ev-err");
+      break;
+    case "ping": {
+      const info = peers.get(ev.peer);
+      if (info) { info.rtt = ev.rtt_ms; renderPeers(); }
+      break;
+    }
+    case "subscribed":
+      logLine(`peer ${ev.peer} subscribed to ${ev.topic}`);
+      break;
+    case "hcheck_request":
+      logLine(`HEALTHCHECK REQUEST on ${ev.topic} from ${ev.from} (via ${ev.via})`, "ev-hc");
+      break;
+    case "hcheck_reply_sent":
+      logLine(`HEALTHCHECK REPLY sent to ${ev.to} on ${ev.topic}`, "ev-hc");
+      break;
+    case "hcheck_reply_received":
+      logLine(`healthcheck reply received on ${ev.topic}${ev.from ? " from " + ev.from : ""}`, "ev-hc");
+      break;
+    case "hcheck_reply_error":
+      logLine(`healthcheck reply publish failed on ${ev.topic}: ${ev.error}`, "ev-err");
+      break;
+    case "hcheck_decode_error":
+      logLine(`healthcheck decode error on ${ev.topic}: ${ev.error}`, "ev-err");
+      break;
+    case "gossipsub_not_supported":
+      logLine(`peer ${ev.peer} does not support gossipsub`, "ev-warn");
+      break;
+    default:
+      logLine(JSON.stringify(ev));
+  }
+}
+
+function randomSeedHex() {
+  const buf = new Uint8Array(32);
+  crypto.getRandomValues(buf);
+  return [...buf].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function previewPeerId() {
+  const seed = $("seed").value.trim();
+  const el = $("peer-preview");
+  if (!seed) { el.textContent = ""; return; }
+  try {
+    el.textContent = "PeerId: " + peer_id_from_seed(seed);
+  } catch (e) {
+    el.textContent = "invalid seed: " + e;
+  }
+}
+
+await init();
+
+$("gen").onclick = () => { $("seed").value = randomSeedHex(); previewPeerId(); };
+$("seed").oninput = previewPeerId;
+$("clear").onclick = () => { $("log").innerHTML = ""; };
+
+$("dial").onclick = () => {
+  const addr = $("extra-addr").value.trim();
+  if (!addr) return;
+  try { dial_addr(addr); } catch (e) { logLine("dial failed: " + e, "ev-err"); }
+};
+
+$("start").onclick = () => {
+  const seed = $("seed").value.trim();
+  const bootstrap = $("bootstrap").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  if (bootstrap.length === 0) { logLine("no bootstrap addresses given", "ev-err"); return; }
+  try {
+    start_node(seed || undefined, bootstrap, onEvent);
+    started = true;
+    $("start").disabled = true;
+    $("seed").disabled = true;
+    $("gen").disabled = true;
+    $("bootstrap").disabled = true;
+    $("status").style.display = "";
+    renderPeers();
+  } catch (e) {
+    logLine("start failed: " + e, "ev-err");
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+[package]
+name = "kdf-libp2p-minimal-wasm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Same KomodoPlatform fork + tag as KDF itself (and kdf-libp2p-minimal),
+# so the wire protocol is byte-for-byte identical to a real KDF wasm node.
+# Feature set mirrors mm2_p2p's wasm32 target:
+#   libp2p = { features = ["noise", "gossipsub", "ping", "wasm-ext", "wasm-ext-websocket", "macros", "yamux"] }
+# plus "wasm-bindgen" which switches libp2p's timers/rng to browser APIs
+# (futures-timer/wasm-bindgen, instant/wasm-bindgen, getrandom/js) and
+# provides SwarmBuilder::with_wasm_executor.
+libp2p = { git = "https://github.com/KomodoPlatform/rust-libp2p.git", tag = "k-0.52.12", default-features = false, features = [
+    "gossipsub",
+    "noise",
+    "yamux",
+    "macros",
+    "ping",
+    "wasm-ext",
+    "wasm-ext-websocket",
+    "wasm-bindgen",
+] }
+libp2p-identity = { version = "0.2", features = ["ed25519", "rand"] }
+rmp-serde = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = "0.4"
+hex = "0.4"
+futures = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+getrandom = { version = "0.2", features = ["js"] }
+console_error_panic_hook = "0.1"
+console_log = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
