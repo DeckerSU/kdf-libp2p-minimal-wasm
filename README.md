@@ -112,8 +112,13 @@ through komodo-defi-proxy with a signed `X-Auth-Payload` header, built
 exactly like KDF's `proxy_signature` crate (`ProxySign::sign` /
 `RawMessage::encode`) and the `gasfree_real_test.py` reference script:
 `"Encoded Message for KDP\n" + protobuf public key + uri + body_size (u64 LE)
-+ expires_at (i64 LE)`, Ed25519-signed, 10 s expiry. It signs with the seed
-from the form (empty = fresh random key).
++ expires_at (i64 LE)`, Ed25519-signed, 10 s expiry.
+
+Signing identity: once the node is started, the button **always signs with
+the running node's keypair**, so the request carries the same PeerId the node
+connected with (even when the seed was generated randomly at start; the
+generated seed is also echoed back into the form). Before the node is
+started, it signs with the seed from the form (empty = fresh random key).
 
 On HTTP 200 it shows the first provider address from the response
 (`data.providers[0].address`); otherwise the HTTP status code. A 401 usually

@@ -33,6 +33,8 @@ enum Cmd {
 
 thread_local! {
     static CMD_TX: RefCell<Option<mpsc::UnboundedSender<Cmd>>> = RefCell::new(None);
+    // Identity of the running node; Test KDP must sign with exactly this key.
+    static NODE_KEYPAIR: RefCell<Option<identity::Keypair>> = RefCell::new(None);
 }
 
 #[wasm_bindgen(start)]
@@ -41,28 +43,35 @@ pub fn init() {
     let _ = console_log::init_with_level(log::Level::Info);
 }
 
-fn build_keypair(seed_hex: Option<&str>) -> Result<identity::Keypair, String> {
-    let seed: [u8; 32] = match seed_hex.filter(|s| !s.trim().is_empty()) {
+/// Parse the hex seed from the form, or generate a random one when empty.
+fn resolve_seed(seed_hex: Option<&str>) -> Result<[u8; 32], String> {
+    match seed_hex.filter(|s| !s.trim().is_empty()) {
         Some(h) => {
             let bytes = hex::decode(h.trim())
                 .map_err(|e| format!("invalid hex in seed: {e}"))?;
             bytes
                 .try_into()
-                .map_err(|_| "seed must be exactly 32 bytes (64 hex chars)".to_string())?
+                .map_err(|_| "seed must be exactly 32 bytes (64 hex chars)".to_string())
         }
         None => {
             let mut buf = [0u8; 32];
             getrandom::getrandom(&mut buf)
                 .map_err(|e| format!("getrandom failed: {e}"))?;
             info!("Generated random seed: {}", hex::encode(buf));
-            buf
+            Ok(buf)
         }
-    };
+    }
+}
 
+fn keypair_from_seed(seed: [u8; 32]) -> Result<identity::Keypair, String> {
     let secret = identity::ed25519::SecretKey::try_from_bytes(&mut seed.clone())
         .map_err(|e| format!("invalid ed25519 seed: {e}"))?;
     let ed_kp = identity::ed25519::Keypair::from(secret);
     Ok(identity::Keypair::from(ed_kp))
+}
+
+fn build_keypair(seed_hex: Option<&str>) -> Result<identity::Keypair, String> {
+    keypair_from_seed(resolve_seed(seed_hex)?)
 }
 
 fn build_gossipsub(local_peer_id: PeerId) -> gossipsub::Behaviour {
@@ -119,7 +128,14 @@ pub fn gasfree_auth_payload(
     const PREFIX: &[u8] = b"Encoded Message for KDP\n";
     const EXPIRES_IN_SECONDS: i64 = 10;
 
-    let keypair = build_keypair(seed_hex.as_deref()).map_err(|e| JsValue::from_str(&e))?;
+    // Prefer the running node's keypair so the request carries the same
+    // PeerId the node started with; fall back to the form seed (or a fresh
+    // random key) when the node has not been started yet.
+    let node_keypair = NODE_KEYPAIR.with(|kp| kp.borrow().clone());
+    let keypair = match node_keypair {
+        Some(kp) => kp,
+        None => build_keypair(seed_hex.as_deref()).map_err(|e| JsValue::from_str(&e))?,
+    };
     let public_key_encoded = keypair.public().encode_protobuf();
     let peer_id = PeerId::from(keypair.public()).to_string();
     let body_size = body_size as u64;
@@ -170,9 +186,11 @@ pub fn start_node(
     bootstrap: js_sys::Array,
     on_event: js_sys::Function,
 ) -> Result<String, JsValue> {
-    let keypair = build_keypair(seed_hex.as_deref()).map_err(|e| JsValue::from_str(&e))?;
+    let seed = resolve_seed(seed_hex.as_deref()).map_err(|e| JsValue::from_str(&e))?;
+    let keypair = keypair_from_seed(seed).map_err(|e| JsValue::from_str(&e))?;
     let local_peer_id = PeerId::from(keypair.public());
     info!("PeerId: {local_peer_id}");
+    NODE_KEYPAIR.with(|kp| *kp.borrow_mut() = Some(keypair.clone()));
 
     let bootstrap: Vec<String> = bootstrap
         .iter()
@@ -220,6 +238,9 @@ pub fn start_node(
             "type": "started",
             "peer_id": local_peer_id.to_string(),
             "topic": my_topic,
+            // Echo the effective seed so the UI can show it when it was
+            // randomly generated (and Test KDP visibly matches the node).
+            "seed_hex": hex::encode(seed),
         }),
     );
 

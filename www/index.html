@@ -179,6 +179,12 @@ function onEvent(raw) {
     case "started":
       $("my-peer").textContent = ev.peer_id;
       $("my-topic").textContent = ev.topic;
+      // Show the node's effective seed (it may have been randomly
+      // generated); Test KDP signs with this same identity.
+      if (ev.seed_hex && !$("seed").value.trim()) {
+        $("seed").value = ev.seed_hex;
+        previewPeerId();
+      }
       logLine(`node started, peer id ${ev.peer_id}`, "ev-ok");
       logLine(`subscribed to ${ev.topic}`);
       break;
