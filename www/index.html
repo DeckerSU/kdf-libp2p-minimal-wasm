@@ -86,7 +86,13 @@
 /dns/staking1.gleec.com/tcp/32336/wss
 /dns/staking2.gleec.com/tcp/32336/wss</textarea>
 
-  <button id="start" class="primary">Start node</button>
+  <div class="row" style="align-items: center;">
+    <div style="flex: 0 0 auto;"><button id="start" class="primary">Start node</button></div>
+    <div style="flex: 1; text-align: right;">
+      <span id="kdp-result" class="kv" style="margin-right: 0.5rem;"></span>
+      <button id="test-kdp" title="GET quicknode.gleec.com/gasfree/... with signed X-Auth-Payload">Test KDP</button>
+    </div>
+  </div>
 </div>
 
 <div class="panel" id="status" style="display: none;">
@@ -117,7 +123,9 @@
 </div>
 
 <script type="module">
-import init, { start_node, dial_addr, peer_id_from_seed } from "./pkg/kdf_libp2p_minimal_wasm.js";
+import init, { start_node, dial_addr, peer_id_from_seed, gasfree_auth_payload } from "./pkg/kdf_libp2p_minimal_wasm.js";
+
+const KDP_TEST_URL = "https://quicknode.gleec.com/gasfree/tron/api/v1/config/provider/all";
 
 const $ = (id) => document.getElementById(id);
 const peers = new Map(); // peer -> { addr, rtt, since }
@@ -246,6 +254,43 @@ await init();
 $("gen").onclick = () => { $("seed").value = randomSeedHex(); previewPeerId(); };
 $("seed").oninput = previewPeerId;
 $("clear").onclick = () => { $("log").innerHTML = ""; };
+
+$("test-kdp").onclick = async () => {
+  const btn = $("test-kdp");
+  const out = $("kdp-result");
+  btn.disabled = true;
+  out.textContent = "testing...";
+  out.style.color = "";
+  try {
+    // Sign with the same identity as the node (seed from the form);
+    // empty seed = fresh random key, like gasfree_real_test.py.
+    const seed = $("seed").value.trim();
+    const payload = gasfree_auth_payload(seed || undefined, KDP_TEST_URL, 0);
+    const peer = JSON.parse(payload).address;
+    logLine(`KDP test: GET ${KDP_TEST_URL} as ${peer}`);
+    const resp = await fetch(KDP_TEST_URL, {
+      headers: { "Accept": "application/json", "X-Auth-Payload": payload },
+    });
+    if (resp.status === 200) {
+      const body = await resp.json();
+      const addr = body?.data?.providers?.[0]?.address;
+      out.textContent = "200 · " + (addr ?? "no provider address in response");
+      out.style.color = "var(--ok)";
+      logLine(`KDP test: 200, provider address: ${addr}`, "ev-ok");
+    } else {
+      out.textContent = "HTTP " + resp.status;
+      out.style.color = "var(--err)";
+      logLine(`KDP test: HTTP ${resp.status} ${resp.statusText}`, "ev-err");
+    }
+  } catch (e) {
+    // fetch() throws TypeError on network/CORS failures without a status.
+    out.textContent = "error: " + (e.message || e);
+    out.style.color = "var(--err)";
+    logLine("KDP test failed: " + (e.message || e) + " (network or CORS?)", "ev-err");
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 $("dial").onclick = () => {
   const addr = $("extra-addr").value.trim();

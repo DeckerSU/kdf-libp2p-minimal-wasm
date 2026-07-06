@@ -104,6 +104,23 @@ Within a few seconds the status badge should turn green
 (`connected (N peers)`) and the peers table fills with seed nodes and ping
 RTTs. The browser devtools console additionally shows libp2p `log` output.
 
+## Test KDP button
+
+The **Test KDP** button (bottom-right of the setup panel) sends
+`GET https://quicknode.gleec.com/gasfree/tron/api/v1/config/provider/all`
+through komodo-defi-proxy with a signed `X-Auth-Payload` header, built
+exactly like KDF's `proxy_signature` crate (`ProxySign::sign` /
+`RawMessage::encode`) and the `gasfree_real_test.py` reference script:
+`"Encoded Message for KDP\n" + protobuf public key + uri + body_size (u64 LE)
++ expires_at (i64 LE)`, Ed25519-signed, 10 s expiry. It signs with the seed
+from the form (empty = fresh random key).
+
+On HTTP 200 it shows the first provider address from the response
+(`data.providers[0].address`); otherwise the HTTP status code. A 401 usually
+means the PeerId is not registered as Trusted on the proxy — the payload
+crypto was verified byte-identical to the Python script, so registering the
+seed's PeerId is enough to get 200.
+
 ## GitHub Pages
 
 `.github/workflows/deploy-pages.yml` builds the app on every push to `main`

@@ -104,6 +104,50 @@ pub fn peer_id_from_seed(seed_hex: &str) -> Result<String, JsValue> {
     Ok(PeerId::from(kp.public()).to_string())
 }
 
+/// Build a komodo-defi-proxy `X-Auth-Payload` header value, reproducing
+/// `ProxySign::sign` / `RawMessage::encode` from KDF's `proxy_signature`
+/// crate (and gasfree_real_test.py):
+///   "Encoded Message for KDP\n"
+///   + protobuf-encoded public key + uri + body_size (u64 LE) + expires_at (i64 LE),
+/// Ed25519-signed, expires in 10 seconds.
+#[wasm_bindgen]
+pub fn gasfree_auth_payload(
+    seed_hex: Option<String>,
+    uri: String,
+    body_size: u32,
+) -> Result<String, JsValue> {
+    const PREFIX: &[u8] = b"Encoded Message for KDP\n";
+    const EXPIRES_IN_SECONDS: i64 = 10;
+
+    let keypair = build_keypair(seed_hex.as_deref()).map_err(|e| JsValue::from_str(&e))?;
+    let public_key_encoded = keypair.public().encode_protobuf();
+    let peer_id = PeerId::from(keypair.public()).to_string();
+    let body_size = body_size as u64;
+    let expires_at = (js_sys::Date::now() / 1000.0) as i64 + EXPIRES_IN_SECONDS;
+
+    let mut raw = PREFIX.to_vec();
+    raw.extend_from_slice(&public_key_encoded);
+    raw.extend_from_slice(uri.as_bytes());
+    raw.extend_from_slice(&body_size.to_le_bytes());
+    raw.extend_from_slice(&expires_at.to_le_bytes());
+
+    let signature = keypair
+        .sign(&raw)
+        .map_err(|e| JsValue::from_str(&format!("signing failed: {e}")))?;
+
+    Ok(json!({
+        "signature_bytes": signature,
+        "address": peer_id,
+        "raw_message": {
+            "uri": uri,
+            "body_size": body_size,
+            "public_key_encoded": public_key_encoded,
+            "expires_at": expires_at,
+        },
+    })
+    .to_string())
+}
+
 /// Dial an extra multiaddr (or redial a seed) while the node is running.
 #[wasm_bindgen]
 pub fn dial_addr(addr: String) -> Result<(), JsValue> {
