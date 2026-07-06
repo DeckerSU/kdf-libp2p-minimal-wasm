@@ -63,6 +63,13 @@
   .ev-warn { color: var(--warn); }
   .ev-err { color: var(--err); }
   .ev-hc { color: var(--hc); font-weight: bold; }
+  footer {
+    margin-top: 1.5rem; padding-top: 0.8rem;
+    border-top: 1px solid var(--border);
+    color: var(--dim); font-size: 12.5px; text-align: center;
+  }
+  footer a { color: var(--accent); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -121,6 +128,12 @@
   </div>
   <div id="log"></div>
 </div>
+
+<footer>
+  © 2026 Decker + Claude (Fable 5, Claude Code) ·
+  If this service saved you a bunch of testing time, you can thank me here:
+  <a href="https://github.com/sponsors/DeckerSU" target="_blank" rel="noopener">github.com/sponsors/DeckerSU</a> ❤️
+</footer>
 
 <script type="module">
 import init, { start_node, dial_addr, peer_id_from_seed, gasfree_auth_payload } from "./pkg/kdf_libp2p_minimal_wasm.js";
